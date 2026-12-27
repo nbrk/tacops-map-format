@@ -1,102 +1,171 @@
-tacops-map-format
-=================
+TacOps map data format (.dat)
+==============================
 
-This document presents information about map data format used in TacOps.
-
-TacOps is a computer simulation of contemporary and near-future tactical ground combat.
-For detailed information about the program refer to Wikipedia or http://tacops.us .
-
-** About TacOps map utility **
-
-Using proprietary map editor (as of TacOps Map Tool v105AA) you open a .bmp picture with a real topo map (or a drawn one).
-The program assumes that 1 real .bmp pixel goes for a 10 meters in the simulation. TacOps models the terrain with terrain 
-cells: one cell equals 100 square meters of the real (modelled) terrain. Each of these cells contain Elevation, Terrain type
-flags and Roughness information for the underlying ground. This information is then written in a .dat file, which has to 
-have the same name as the .bmp picture. For example, two files Map124c.bmp and Map124c.dat from a directory constitute a 
-TacOps map. Please refer to the map editor and TacOps documentation for details.
-
-This means that when you give a 800*400 pixel .bmp file to the editor and create and save your terrain, the program will 
-create the .dat file which describes 80*40 terrain cells.
-
-The file format is undocumented by Major H. so i have reverse engineered it.
-Hope you will not get angry at me, Major, and thank you for the well designed and deep simulation.
+This document describes the binary terrain-data format used by TacOps map
+files. It is based on reverse engineering of Map001c.dat and Map003c.dat and
+on the earlier format notes for TacOps Map Tool v105AA.
 
 
-** Facts about tacops .dat map file **
+1. General structure
+--------------------
 
-1. File consists of Header and Cells sections.
-Header starts from 0x00, cells array begins at 0x40 (and ends with the file).
+A .dat file contains only terrain and trafficability data. The map artwork is
+stored separately in a BMP file with the same base name. The format has no
+compression, encryption, or checksum.
 
-2. Header structure. Offsets from the beginning of the file.
-0x00 (2 bytes) - Map name (number 124 in "Map124c.(dat|bmp)")
-0x02 (4 bytes) - ? (zeroes)
-0x06 (2 bytes) - Cell matrix width (.bmp file width / 10)
-0x08 (2 bytes) - Cell matrix height (.bmp file height / 10)
-0x0a (4 bytes) - ? (zeroes)
-0x0e (2 bytes) - Ingame map width (equals .bmp file width)
-0x10 (2 bytes) - Ingame map height (uquals .bmp file height)
-0x12 (2 bytes) - ? (seems to be 0x0001)
-0x14 (4 bytes) - ? (zeroes) 
-0x18 (2 bytes) - Ingame map width (equals .bmp file width)
-0x1a (2 bytes) - Ingame map height (uquals .bmp file height)
-0x1c (4 bytes) - ? (zeroes)
-0x20 (4 bytes) - ? (zeroes)
-0x24 (4 bytes) - ? (zeroes)
-0x28 (4 bytes) - ? (zeroes)
-0x2c (4 bytes) - ? (zeroes)
-0x30 (2 bytes) - ? (seems to be 0x0001)
-0x32 (2 bytes?) - UTM Grid Easting for bottom left corner
-0x34 (2 bytes?) - UTM Northing for bottom left corner
-0x36 (2 bytes) - Map Version
-0x38 (8 bytes?) - Map name characters (e.g. "Map003c\0")
+The file consists of two parts:
 
-3. Cells array structure. The array is a sequence of cells with each cell occupying 2 bytes.
-The first cell goes in 0x40, the second in 0x42; the array occupies exactly (2 * Cell matrix width * Cell matrix height) bytes.
+  Offset  Size                    Contents
+  ------  ----------------------  -------------------------------------------
+  0x00    64 bytes                Header
+  0x40    2 * ncols * nrows       Cell matrix
 
-4. Cell structure. Each cell consists of what i will call here "Terrain byte" and "Flags byte".
-"Flags byte" is low, "Terrain byte" is hi.
+The file size is exactly:
 
-Consult the TacOps documentation for details about terrain designations.
+  64 + 2 * ncols * nrows bytes
 
-4a. "Flags byte" structure.
-00000000 0x00 no roughness flags (renders to "Clear")
-00000001 0x01 no-go 1 (wheeled vehicles)
-00000010 0x02 no-go 2 (wheeled & tracked vehicles)
-00000100 0x04 no-go 3 (vehicles & dismounts)
-00001000 0x08 rough 1 
-00010000 0x10 rough 2
-00011000 0x18 rough 3
-00100000 0x20 rough 4
-00110000 0x30 water
+There is no trailing data after the cell matrix. Cells are stored row by row:
+the first ncols cells form row 0, the next ncols cells form row 1, and so on.
 
-4b. "Terrain byte" structure. Bits may be OR-ed together.
-00000000 0x00 low elevation (E0)
-00000010 0x02 Misc LOS block
-00001000 0x08 hi elevation (E1)
-00100000 0x20 road
-01000000 0x40 woods
-10000000 0x80 town
 
-Example: 0x48 for +Hi +Woods terrain
+2. Header
+---------
 
-There seems to be no tail in the file.
+All 16-bit header fields are stored in little-endian byte order.
 
-** Examples **
-As an example to above, one may use the following struct to read the header from a stream:
+  Offset  Size  Type     Field            Notes
+  ------  ----  -------  ---------------  -----------------------------------
+  0x00    2     uint16   Map number       Map001c = 1, Map003c = 3
+  0x02    4     -        Reserved         Zero in the examined files
+  0x06    2     uint16   ncols            Number of cell columns
+  0x08    2     uint16   nrows            Number of cell rows
+  0x0A    4     -        Reserved         Zero in the examined files
+  0x0E    2     uint16   width            BMP width in pixels
+  0x10    2     uint16   height           BMP height in pixels
+  0x12    6     -        Reserved         Zero in the examined files
+  0x18    2     uint16   width            Duplicate of width
+  0x1A    2     uint16   height           Duplicate of height
+  0x1C    20    -        Reserved         Zero in the examined files
+  0x30    2     uint16   Constant         0x0001 in the examined files
+  0x32    2     uint16   UTM easting      Bottom-left corner; zero in samples
+  0x34    2     uint16   UTM northing     Bottom-left corner; zero in samples
+  0x36    2     uint16   Version          300 (0x012C) in the examined files
+  0x38    8     bytes    Map name         ASCII, NUL-padded ("Map001c\0")
 
-struct TacopsDatHeader {
-  gint16 number;
-  guchar unknown0[4];
-  gint16 ncols;
-  gint16 nrows;
-  guchar unknown1[4];
-  gint16 width;
-  gint16 height;
-  guchar unknown2[32];
-  gint16 easting;
-  gint16 northing;
-  gint16 version;
-  gchar name[8];
-};
+The UTM fields are identified from the earlier format notes, but both examined
+files contain zero in these fields.
 
-It is then a matter of reading enough (ncols * nrows) shorts afterwards continuing in the stream or after seeking at offset 0x40.
+The block from 0x12 through 0x31 is not entirely reserved: it contains the
+duplicated width and height fields at 0x18 and 0x1A and the constant 0x0001 at
+0x30. The value 0x0001 is not located at 0x12 as the earlier notes suggested.
+
+
+3. Cell matrix
+--------------
+
+Each cell occupies two bytes:
+
+  Offset within cell  Contents
+  ------------------  ------------------------------------------------------
+  +0                  Terrain byte (terrain and feature flags)
+  +1                  Flags byte (trafficability, roughness, and water)
+
+The terrain byte comes first and the flags byte second. The two bytes must not
+be interpreted as a single little-endian 16-bit value.
+
+
+3.1 Terrain byte
+----------------
+
+  Bit  Mask  Meaning
+  ---  ----  ---------------------------------------------------------------
+  0    0x01  Unused; zero in the examined files
+  1    0x02  Additional line-of-sight obstruction; not present in the samples
+  2    0x04  Unused; zero in the examined files
+  3    0x08  High elevation (E1); absence means low elevation (E0)
+  4    0x10  Unused; zero in the examined files
+  5    0x20  Road
+  6    0x40  Woods
+  7    0x80  Town
+
+The terrain bits are independent and are combined with bitwise OR. For example,
+0x48 = 0x40 | 0x08 means woods at high elevation. Other combinations observed
+in the samples include 0x28 (road + high elevation), 0x68 (woods + road + high
+elevation), and 0xE8 (town + woods + road + high elevation).
+
+There is no separate bit for low elevation; it is represented by the absence
+of the 0x08 bit.
+
+
+3.2 Flags byte
+--------------
+
+Bits 0-2 select no-go terrain. Bits 3-5 encode roughness or water. These are
+encoded values, not independent one-bit flags: for example, 0x18 means Rough 3,
+not the combination of Rough 1 and Rough 2.
+
+  Byte  Bits 0-2  Bits 3-5  Meaning
+  ----  --------  --------  -------------------------------------------------
+  0x00  0         0         Clear
+  0x01  1         0         No-go 1: wheeled vehicles
+  0x02  2         0         No-go 2: wheeled and tracked vehicles
+  0x04  4         0         No-go 3: vehicles and dismounted infantry
+  0x08  0         1         Rough 1
+  0x10  0         2         Rough 2
+  0x18  0         3         Rough 3
+  0x20  0         4         Rough 4
+  0x28  0         5         Observed in Map003c; meaning not established
+  0x30  0         6         Water
+  0x38  0         7         Observed in Map003c; meaning not established
+
+Bits 6-7 (mask 0xC0) are zero in both examined files.
+
+In both examined files the low three bits are always zero, so no no-go cells
+occur in them. The values 0x28 and 0x38 are absent from the original table but
+do occur in Map003c.dat:
+
+  0x28: row 53, column 17 (one cell)
+  0x38: row 53, columns 49 and 73 (two cells)
+
+
+4. Scale and dimensions
+-----------------------
+
+One terrain cell corresponds to a 10 x 10 pixel square in the BMP file. At the
+assumed scale of 10 metres per pixel, one cell covers 100 x 100 metres
+(10,000 square metres). The header contains no explicit scale field.
+
+In the examined files the matrix dimensions are rounded up from the BMP
+dimensions:
+
+  File         ncols x nrows  BMP width x height
+  -----------  -------------  ------------------
+  Map001c.dat  156 x 67       1556 x 664
+  Map003c.dat   74 x 54        731 x 531
+
+Thus:
+
+  ncols = ceil(width / 10)
+  nrows = ceil(height / 10)
+
+Simple integer division with the remainder discarded would give the wrong
+result for Map003c.
+
+
+5. Corrections to the earlier format notes
+------------------------------------------
+
+The original description had several inaccuracies:
+
+  - Cell bytes are ordered terrain first, flags second, not flags then terrain.
+  - The 0x0001 constant is at offset 0x30, not at offset 0x12.
+  - The 0x12-0x31 block contains duplicated width/height fields and is not
+    entirely unknown.
+  - Matrix dimensions are rounded up from pixel dimensions; they are not
+    obtained by truncating division.
+  - At 10 metres per pixel one cell covers 100 x 100 metres (10,000 square
+    metres), not 100 square metres.
+  - The flags-byte table was missing the values 0x28 and 0x38, both of which
+    occur in Map003c.dat.
+  - The UTM fields at 0x32 and 0x34 are zero in both examined files, so their
+    meaning could not be independently verified from these samples.
